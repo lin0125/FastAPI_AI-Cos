@@ -10,6 +10,8 @@ from app.models import LocalInferenceState, LocalModelLibrary
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("edge_ai_service")
 
+MOCK_MODE = os.getenv("MOCK_MODE", "false").lower() == "true"
+
 class ModelRegistry:
     """
     模型註冊中心：負責管理記憶體中的模型物件
@@ -55,6 +57,24 @@ class ModelRegistry:
         if not entry:
             logger.error(f"Model ID {model_id} not found in Library table.")
             return
+        # --- MOCK 修改開始 ---
+        if MOCK_MODE:
+            logger.warning(f"⚠️ [MOCK MODE] Pretending to load model ID {model_id}...")
+
+            # 我們放一個假字串或空字典進去，而不是真的模型物件
+            self.models[slot] = "Mock_Model_Object"
+
+            # 更新 Meta 資訊 (這才是 API 回傳給 Spring Boot 看的重點)
+            self.meta[slot] = {
+                "id": entry.id,
+                "name": entry.name,
+                "version": entry.version,
+                "category": entry.category,
+                "file_path": entry.file_path # 即使檔案不存在也沒關係
+            }
+            logger.info(f"[{slot.upper()}] Mock Model '{entry.name}' loaded.")
+            return
+        # --- MOCK 修改結束 ---
 
         if not os.path.exists(entry.file_path):
             logger.error(f"File missing on disk: {entry.file_path}")

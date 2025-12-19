@@ -1,93 +1,210 @@
-# AI Predict Server
 
+---
 
+# Edge AI Model Service (Dual-Pipeline / Hybrid Arch)
 
-## Getting started
+**專案版本**: v2.0.0
+**技術堆疊**: Python 3.9+, FastAPI, SQLAlchemy (Async), PostgreSQL (asyncpg), SQLite (aiosqlite)
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## 📖 專案簡介 (Introduction)
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+本微服務是冰水主機系統的核心推論引擎，負責管理與執行 AI 模型預測。系統採用 **雙軌並行 (Dual-Pipeline)** 架構，同時運作兩類模型：
 
-## Add your files
+1. **RT (Real-Time)**: 用於即時控制優化。
+2. **PW (Performance Baseline)**: 用於基準性能預測。
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+### 核心特性
+
+* **無狀態設計 (Stateless Logic)**: 透過資料庫 (PostgreSQL) 管理「目標狀態 (Desired State)」，服務本身不保存狀態。
+* **熱重載 (Hot-Reload)**: 支援在不重啟服務的情況下，動態切換記憶體中的模型版本。
+* **混合模式 (Hybrid Mode)**: 支援 **Production (真實 DB + 實體模型)** 與 **Simulation (記憶體 DB + 模擬模型)** 兩種運行模式，方便本機開發。
+
+---
+
+## 🏗️ 專案結構 (Project Structure)
+
+```text
+edge_ai_service/
+├── app/
+│   ├── main.py             # 程式入口 (生命週期管理, 假資料注入)
+│   ├── database.py         # 資料庫連線 (自動切換 Postgres/SQLite)
+│   ├── models.py           # ORM 資料表定義
+│   ├── schemas.py          # API Pydantic 資料格式
+│   ├── services/
+│   │   └── registry.py     # [核心] 模型載入、快取與 Mock 邏輯
+│   └── routers/
+│       └── runtime.py      # API 路由 (給 Spring Boot 呼叫)
+├── requirements.txt        # Python 依賴清單
+├── .env                    # 環境變數 (不應推上 Git)
+└── .gitignore              # Git 忽略清單
 
 ```
-cd existing_repo
-git remote add origin http://10.25.1.239/sheng/AI_predict_server.git
-git branch -M main
-git push -uf origin main
+
+---
+
+## 🚀 安裝與設定 (Installation)
+
+### 1. 建立虛擬環境
+
+建議使用獨立的 Python 虛擬環境以避免依賴衝突。
+
+```bash
+# 建立 venv
+python -m venv venv
+
+# 啟用 (Windows)
+venv\Scripts\activate
+
+# 啟用 (Mac/Linux)
+source venv/bin/activate
+
 ```
 
-## Integrate with your tools
+### 2. 安裝套件
 
-- [ ] [Set up project integrations](http://10.25.1.239/sheng/AI_predict_server/-/settings/integrations)
+```bash
+pip install -r requirements.txt
 
-## Collaborate with your team
+```
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+### 3. 設定環境變數
 
-## Test and Deploy
+請在專案根目錄建立 `.env` 檔案：
 
-Use the built-in continuous integration in GitLab.
+```ini
+# --- 資料庫設定 (Production 模式用) ---
+DB_USER=postgres
+DB_PASS=yourpassword
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=edge_db
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+# --- 開發模式開關 (預設皆為 false) ---
+# TEST_MODE=true  -> 使用記憶體 SQLite，不連線 Postgres
+# MOCK_MODE=true  -> 使用假模型物件，不讀取實體 .pkl 檔案
 
-***
+```
 
-# Editing this README
+---
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+## 🛠️ 啟動模式 (Run Modes)
 
-## Suggestions for a good README
+本服務支援兩種啟動方式，適用於不同場景。
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+### 模式 A：正式環境 (Production)
 
-## Name
-Choose a self-explaining name for your project.
+連接真實 PostgreSQL 資料庫，並讀取硬碟中的實體 `.pkl` 模型檔。
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+1. 確認 `.env` 中 `TEST_MODE` 與 `MOCK_MODE` 為 `false` (或註解掉)。
+2. 啟動服務：
+```bash
+python -m app.main
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+```
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+### 模式 B：全模擬環境 (Simulation / Dry Run)
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+**適用場景**：沒有安裝資料庫、沒有模型檔案，只想測試 API 邏輯與前端介接。
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+1. 透過環境變數啟動：
+* **Windows (CMD)**:
+```cmd
+set TEST_MODE=true && set MOCK_MODE=true && python -m app.main
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+```
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+* **Mac/Linux**:
+```bash
+TEST_MODE=true MOCK_MODE=true python -m app.main
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+```
 
-## License
-For open source projects, say how it is licensed.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+
+
+2. 系統會自動：
+* 使用 In-Memory SQLite。
+* 自動塞入假的模型清單資料 (Seeding)。
+* API 呼叫時回傳 Mock 成功訊息。
+
+
+
+---
+
+## 🔌 API 規格 (API Reference)
+
+Swagger UI 文件位址：`http://localhost:8000/docs`
+
+### 1. 取得模型庫存 (Inventory)
+
+取得所有已下載完成 (`status='READY'`) 的模型，供前端顯示下拉選單。
+
+* **GET** `/api/models/inventory`
+* **Response**:
+```json
+{
+  "rt_candidates": [
+    { "id": 1, "name": "RT_v1", "version": "1.0", "category": "RT", "is_active": true },
+    { "id": 2, "name": "RT_v2", "version": "2.0", "category": "RT", "is_active": false }
+  ],
+  "pw_candidates": [ ... ]
+}
+
+```
+
+
+
+### 2. 查詢當前狀態 (Status)
+
+確認記憶體中實際運作的模型版本。
+
+* **GET** `/api/models/status`
+* **Response**:
+```json
+{
+  "service_status": "running",
+  "active_slots": {
+    "rt": { "id": 1, "name": "RT_v1", ... },
+    "pw": { "id": 3, "name": "PW_Base", ... }
+  }
+}
+
+```
+
+
+
+### 3. 切換模型 (Switch Active Model)
+
+更新資料庫指標並觸發熱重載。支援單獨切換 RT 或 PW。
+
+* **POST** `/api/models/active`
+* **Payload** (ID 為 `inventory` API 回傳的 `id`):
+```json
+{
+  "rt_model_id": 2,   // 若不切換則傳 null
+  "pw_model_id": null
+}
+
+```
+
+
+
+---
+
+## 👨‍💻 開發者指南 (Developer Guide)
+
+### 如何修改資料庫結構？
+
+1. 修改 `app/models.py` 中的 Class 定義。
+2. **注意**：目前 `main.py` 在啟動時會執行 `Base.metadata.create_all`，這只會建立新表，不會修改舊表。
+3. 若需修改現有欄位，請使用 Alembic 進行遷移，或手動修改資料庫。
+
+### 如何新增新的模型類型？
+
+1. 在 `app/services/registry.py` 的 `__init__` 中新增插槽 (例如 `self.models['ch'] = None`)。
+2. 在 `app/schemas.py` 更新 Response 物件。
+3. 在 `app/routers/runtime.py` 處理新的類型邏輯。
+
