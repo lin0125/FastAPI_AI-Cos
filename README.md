@@ -1,7 +1,4 @@
-
----
-
-# Edge AI Model Service (Dual-Pipeline / Hybrid Arch)
+# AI Predict Service (Dual-Pipeline / Hybrid Arch)
 
 **專案版本**: v2.0.0
 **技術堆疊**: Python 3.9+, FastAPI, SQLAlchemy (Async), PostgreSQL (asyncpg), SQLite (aiosqlite)
